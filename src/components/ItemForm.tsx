@@ -7,6 +7,31 @@ import { getRooms } from "@/lib/supabase-rooms";
 import { getItemById } from "@/lib/supabase-items";
 import { Upload, X, Loader2 } from "lucide-react";
 
+const UNIT_OPTIONS = [
+  { value: "pcs", label: "pcs" },
+  { value: "unit", label: "unit" },
+  { value: "buah", label: "buah" },
+  { value: "set", label: "set" },
+  { value: "pack", label: "pack" },
+  { value: "box", label: "box" },
+  { value: "dus", label: "dus" },
+  { value: "lembar", label: "lembar" },
+  { value: "roll", label: "roll" },
+  { value: "meter", label: "meter" },
+  { value: "botol", label: "botol" },
+  { value: "ml", label: "ml" },
+  { value: "liter", label: "liter" },
+  { value: "gram", label: "gram" },
+  { value: "kg", label: "kg" },
+] as const;
+
+const VALID_UNITS = new Set<string>(UNIT_OPTIONS.map((u) => u.value));
+
+function normalizeUnit(value?: string | null): string {
+  const cleaned = value?.trim().toLowerCase() || "";
+  return VALID_UNITS.has(cleaned) ? cleaned : "pcs";
+}
+
 interface Category {
   id: string;
   name: string;
@@ -32,7 +57,7 @@ export default function ItemForm({
     (item?.type as "alat" | "bahan") || "alat",
   );
   const [categoryId, setCategoryId] = useState(item?.category_id || "");
-  const [unit, setUnit] = useState(item?.unit || "pcs");
+  const [unit, setUnit] = useState(normalizeUnit(item?.unit));
   const [totalQty, setTotalQty] = useState<number>(item?.total_qty || 1);
   const [availableQty, setAvailableQty] = useState<number>(
     item?.available_qty || 1,
@@ -322,13 +347,17 @@ export default function ItemForm({
               <label className="block text-xs font-semibold uppercase text-slate-700">
                 Satuan
               </label>
-              <input
-                type="text"
+              <select
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                placeholder="Contoh: pcs, lembar, botol"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-              />
+              >
+                {UNIT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
