@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Item, ItemCondition, Lab, Room } from "@/types/database";
 import { supabase } from "@/lib/supabase";
 import { getRooms } from "@/lib/supabase-rooms";
+import { getItemById } from "@/lib/supabase-items";
 import { Upload, X, Loader2 } from "lucide-react";
 
 interface Category {
@@ -41,6 +42,10 @@ export default function ItemForm({
   const [locationRack, setLocationRack] = useState(item?.location_rack || "");
   const [specsDetail, setSpecsDetail] = useState(item?.specs_detail || "");
   const [imageUrl, setImageUrl] = useState(item?.image_url || "");
+  const [imageTouched, setImageTouched] = useState(false);
+  const [loadingImage, setLoadingImage] = useState(
+    mode === "edit" && Boolean(item?.id) && item?.image_url === undefined,
+  );
   const [roomId, setRoomId] = useState(item?.room_id || "");
 
   // State Rooms & Categories
@@ -108,6 +113,30 @@ export default function ItemForm({
     };
   }, [item]);
 
+  useEffect(() => {
+    if (mode !== "edit" || !item?.id || item.image_url !== undefined) {
+      return;
+    }
+
+    let mounted = true;
+    getItemById(item.id)
+      .then((fullItem) => {
+        if (mounted && fullItem?.image_url) {
+          setImageUrl(fullItem.image_url);
+        }
+      })
+      .catch((err) => {
+        console.error("Gagal memuat foto barang:", err);
+      })
+      .finally(() => {
+        if (mounted) setLoadingImage(false);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [mode, item?.id, item?.image_url]);
+
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -122,15 +151,16 @@ export default function ItemForm({
         body: formData,
       });
       const result = (await response.json()) as {
-        base64?: string;
+        url?: string;
         error?: string;
       };
 
-      if (!response.ok || !result.base64) {
+      if (!response.ok || !result.url) {
         throw new Error(result.error || "Upload gambar gagal");
       }
 
-      setImageUrl(result.base64);
+      setImageUrl(result.url);
+      setImageTouched(true);
     } catch (err) {
       console.error("Gagal mengunggah foto:", err);
       alert(err instanceof Error ? err.message : "Gagal mengunggah gambar.");
@@ -144,7 +174,7 @@ export default function ItemForm({
     setSubmitting(true);
 
     try {
-      await onSubmit({
+      const payload: Record<string, unknown> = {
         name,
         code: code.trim() || null,
         type,
@@ -155,12 +185,18 @@ export default function ItemForm({
         condition,
         location_rack: locationRack.trim() || null,
         specs_detail: specsDetail.trim() || null,
-        image_url: imageUrl.trim() || null,
         room_id: roomId || null,
         lab_id: item?.lab_id || null,
         category_id: categoryId || null,
         updated_at: new Date().toISOString(),
-      } as unknown as Omit<Item, "id" | "created_at">);
+      };
+
+      // Hanya kirim image_url saat tambah baru, foto diubah/dihapus, atau foto lama sudah termuat
+      if (mode === "add" || imageTouched || item?.image_url !== undefined) {
+        payload.image_url = imageUrl.trim() || null;
+      }
+
+      await onSubmit(payload as unknown as Omit<Item, "id" | "created_at">);
     } catch (err) {
       console.error(err);
     } finally {
@@ -372,21 +408,31 @@ export default function ItemForm({
                   disabled={uploading}
                 />
               </label>
-              {imageUrl && (
-                <div className="flex items-center gap-2">
-                  <img
-                    src={imageUrl}
-                    alt="Preview"
-                    className="h-10 w-10 rounded border object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setImageUrl("")}
-                    className="text-xs text-red-600 hover:underline"
-                  >
-                    Hapus Foto
-                  </button>
-                </div>
+              {loadingImage ? (
+                <span className="flex items-center gap-1.5 text-xs text-slate-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Memuat foto...
+                </span>
+              ) : (
+                imageUrl && (
+                  <div className="flex items-center gap-2">
+                    <img
+                      src={imageUrl}
+                      alt="Preview"
+                      className="h-10 w-10 rounded border object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl("");
+                        setImageTouched(true);
+                      }}
+                      className="text-xs text-red-600 hover:underline"
+                    >
+                      Hapus Foto
+                    </button>
+                  </div>
+                )
               )}
             </div>
           </div>

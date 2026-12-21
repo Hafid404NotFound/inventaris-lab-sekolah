@@ -64,6 +64,8 @@ export default function ItemsPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -75,11 +77,12 @@ export default function ItemsPage() {
 
   const loadItems = async () => {
     try {
+      setError(null);
       const data = (await getItems()) as ItemWithRelations[];
       setItems((data || []) as Item[]);
-    } catch (error) {
-      console.error("Error loading items:", error);
-      setItems([]);
+    } catch (err) {
+      console.error("Error loading items:", err);
+      setError("Gagal memuat daftar barang. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -90,20 +93,31 @@ export default function ItemsPage() {
 
     const init = async () => {
       try {
-        const [itemsData, labsData] = await Promise.all([
+        setLoading(true);
+        setError(null);
+        const [itemsResult, labsResult] = await Promise.allSettled([
           getItems(),
           getLabs(),
         ]);
 
         if (!mounted) return;
 
-        setItems((itemsData || []) as Item[]);
-        setLabs((labsData || []) as Lab[]);
-      } catch (error) {
-        console.error("Error loading dashboard data:", error);
+        if (itemsResult.status === "fulfilled") {
+          setItems((itemsResult.value || []) as Item[]);
+        } else {
+          console.error("Error loading items:", itemsResult.reason);
+          setError("Gagal memuat daftar barang. Silakan coba lagi.");
+        }
+
+        if (labsResult.status === "fulfilled") {
+          setLabs((labsResult.value || []) as Lab[]);
+        } else {
+          console.error("Error loading labs:", labsResult.reason);
+        }
+      } catch (err) {
+        console.error("Error loading dashboard data:", err);
         if (mounted) {
-          setItems([]);
-          setLabs([]);
+          setError("Gagal memuat data barang. Silakan coba lagi.");
         }
       } finally {
         if (mounted) {
@@ -117,7 +131,7 @@ export default function ItemsPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   const filteredItems = items.filter((item) => {
     const matchesSearch =
@@ -269,18 +283,27 @@ export default function ItemsPage() {
           return value.trim() === "" ? null : value;
         };
 
-        const payload = {
+        const payload: Record<string, unknown> = {
           ...item,
           category_id: normalizeOptional(item.category_id),
           code: item.code?.trim() ? item.code.trim() : null,
           specs_detail: normalizeOptional(item.specs_detail),
           expired_date: normalizeOptional(item.expired_date),
-          image_url: normalizeOptional(item.image_url),
           location_rack: normalizeOptional(item.location_rack),
           updated_at: item.updated_at ?? new Date().toISOString(),
-        } as Parameters<typeof updateItem>[1];
+        };
 
-        const updatedItem = await updateItem(selectedItem.id, payload);
+        // Hanya kirim image_url bila memang dikirim dari form (cegah foto lama terhapus)
+        if ("image_url" in item && item.image_url !== undefined) {
+          payload.image_url = normalizeOptional(item.image_url);
+        } else {
+          delete payload.image_url;
+        }
+
+        const updatedItem = await updateItem(
+          selectedItem.id,
+          payload as Parameters<typeof updateItem>[1],
+        );
         setItems(
           items.map((i) => (i.id === selectedItem.id ? updatedItem : i)),
         );
@@ -376,6 +399,20 @@ export default function ItemsPage() {
           </button>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadTick((n) => n + 1)}
+            className="shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* Stock Alert */}
       {getLowStockItems().length > 0 && (

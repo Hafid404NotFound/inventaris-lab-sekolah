@@ -11,7 +11,7 @@ import {
   Clock,
 } from "lucide-react";
 import { getLabs } from "@/lib/supabase-labs";
-import { getItems } from "@/lib/supabase-items";
+import { getItemStats } from "@/lib/supabase-items";
 import Link from "next/link";
 
 export default function DashboardPage() {
@@ -24,37 +24,49 @@ export default function DashboardPage() {
   });
   const [recentLabs, setRecentLabs] = useState<Lab[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchDashboardData() {
       try {
         setLoading(true);
+        setError(null);
 
-        // Fetch all data in parallel dengan fallback aman
-        const [rawLabs, rawItems] = await Promise.all([
-          Promise.resolve(getLabs()).catch((err) => {
-            console.error("Error fetching labs:", err);
-            return [];
-          }),
-          Promise.resolve(getItems()).catch((err) => {
-            console.error("Error fetching items:", err);
-            return [];
-          }),
+        // Fetch data ringan secara paralel (tanpa menarik gambar base64)
+        const [labsResult, itemsResult] = await Promise.allSettled([
+          getLabs(),
+          getItemStats(),
         ]);
 
-        // Pastikan selalu berbentuk array (baik return array langsung maupun { data })
-        const labs: Lab[] = Array.isArray(rawLabs)
-          ? rawLabs
-          : (rawLabs as any)?.data || [];
-        const items: Item[] = Array.isArray(rawItems)
-          ? rawItems
-          : (rawItems as any)?.data || [];
+        if (cancelled) return;
+
+        const labs: Lab[] =
+          labsResult.status === "fulfilled" && Array.isArray(labsResult.value)
+            ? labsResult.value
+            : [];
+        const items: Pick<Item, "id" | "available_qty" | "min_stock_alert">[] =
+          itemsResult.status === "fulfilled" && Array.isArray(itemsResult.value)
+            ? itemsResult.value
+            : [];
+
+        if (labsResult.status === "rejected" || itemsResult.status === "rejected") {
+          console.error("Error fetching dashboard data:", {
+            labsError:
+              labsResult.status === "rejected" ? labsResult.reason : null,
+            itemsError:
+              itemsResult.status === "rejected" ? itemsResult.reason : null,
+          });
+          setError("Sebagian data dashboard gagal dimuat. Silakan coba lagi.");
+        }
 
         // Calculate stats
         const totalItems = items.length;
         const totalLabs = labs.length;
         const lowStockAlerts = items.filter(
-          (item: Item) =>
+          (item) =>
             item &&
             typeof item.available_qty === "number" &&
             typeof item.min_stock_alert === "number" &&
@@ -69,9 +81,10 @@ export default function DashboardPage() {
         });
 
         setRecentLabs(labs);
-      } catch (error) {
-        console.error("Error fetching dashboard data:", error);
-        // Set default values on error
+      } catch (err) {
+        if (cancelled) return;
+        console.error("Error fetching dashboard data:", err);
+        setError("Gagal memuat data dashboard. Silakan coba lagi.");
         setStats({
           totalItems: 0,
           totalLabs: 0,
@@ -80,12 +93,17 @@ export default function DashboardPage() {
         });
         setRecentLabs([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
-    fetchDashboardData();
-  }, []);
+    void fetchDashboardData();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
 
   const statCards = [
     {
@@ -130,6 +148,19 @@ export default function DashboardPage() {
           Berikut adalah ringkasan aktivitas laboratorium hari ini.
         </p>
       </div>
+
+      {error && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadTick((n) => n + 1)}
+            className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

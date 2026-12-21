@@ -24,6 +24,7 @@ function RoomsPageContent() {
   const [rooms, setRooms] = useState<RoomWithCount[]>([]);
   const [labData, setLabData] = useState<Lab | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
   // Modal State Tambah Ruangan
@@ -55,22 +56,40 @@ function RoomsPageContent() {
       labData.name.toLowerCase().includes(user.name.toLowerCase())),
   );
 
-  const fetchRoomData = async () => {
+  const fetchRoomData = async (isCancelled?: () => boolean) => {
     try {
       setLoading(true);
+      setError(null);
+
       if (targetLabId) {
-        const [roomsResponse, labResponse] = await Promise.all([
+        const [roomsResult, labResult] = await Promise.allSettled([
           getRooms(targetLabId),
           getLabById(targetLabId),
         ]);
-        setRooms((roomsResponse || []) as RoomWithCount[]);
-        setLabData(labResponse);
+
+        if (isCancelled?.()) return;
+
+        if (roomsResult.status === "fulfilled") {
+          setRooms((roomsResult.value || []) as RoomWithCount[]);
+        } else {
+          console.error("Error loading rooms:", roomsResult.reason);
+          setError("Gagal memuat data ruangan. Silakan coba lagi.");
+        }
+
+        const labResponse =
+          labResult.status === "fulfilled" ? labResult.value : null;
+        if (labResult.status === "fulfilled") {
+          setLabData(labResponse);
+        } else {
+          console.error("Error loading lab:", labResult.reason);
+        }
 
         if (
+          labResponse &&
           user?.nup &&
           (!user.lab_id || user.lab_id !== targetLabId) &&
-          (labResponse?.code?.includes(user.nup) ||
-            labResponse?.name?.includes(user.nup))
+          (labResponse.code?.includes(user.nup) ||
+            labResponse.name?.includes(user.nup))
         ) {
           await supabase
             .from("participant_accounts")
@@ -82,17 +101,27 @@ function RoomsPageContent() {
         }
       } else {
         const roomsResponse = await getRooms();
+        if (isCancelled?.()) return;
         setRooms((roomsResponse || []) as RoomWithCount[]);
       }
     } catch (err) {
+      if (isCancelled?.()) return;
       console.error("Error loading rooms:", err);
+      setError("Gagal memuat data ruangan. Silakan coba lagi.");
     } finally {
-      setLoading(false);
+      if (!isCancelled?.()) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    void fetchRoomData();
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchRoomData(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramLabId, user?.lab_id]);
 
@@ -318,6 +347,21 @@ function RoomsPageContent() {
                         className="px-6 py-12 text-center text-slate-500"
                       >
                         Memuat data ruangan...
+                      </td>
+                    </tr>
+                  ) : error ? (
+                    <tr>
+                      <td colSpan={5} className="px-6 py-12 text-center">
+                        <p className="text-sm font-medium text-red-600 mb-3">
+                          {error}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void fetchRoomData()}
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                        >
+                          Coba Lagi
+                        </button>
                       </td>
                     </tr>
                   ) : filteredRooms.length === 0 ? (

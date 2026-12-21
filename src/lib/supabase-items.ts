@@ -1,15 +1,22 @@
 import { supabase } from "@/lib/supabase";
 import { Item } from "@/types/database";
 
-// String select standar agar struktur relasi selalu konsisten di semua fungsi
+// Kolom daftar tanpa image_url agar tidak menarik ratusan MB base64 dari database
+const ITEM_LIST_SELECT_QUERY =
+  "id, lab_id, room_id, category_id, name, code, type, total_qty, available_qty, unit, condition, location_rack, min_stock_alert, specs_detail, expired_date, is_locked, locked_by, locked_reason, created_at, updated_at, labs(id, name), rooms(id, name, code, lab_id), categories(name)";
+
+// Kolom lengkap (termasuk image_url) untuk detail, edit, dan mutasi satu item
 const ITEM_SELECT_QUERY =
   "*, labs(id, name), rooms(id, name, code, lab_id), categories(name)";
+
+// Kolom ringan untuk statistik dashboard
+const ITEM_STATS_SELECT_QUERY = "id, available_qty, min_stock_alert";
 
 export async function getItems(filters?: {
   room_id?: string;
   lab_id?: string;
 }) {
-  let query = supabase.from("items").select(ITEM_SELECT_QUERY);
+  let query = supabase.from("items").select(ITEM_LIST_SELECT_QUERY);
 
   if (filters?.room_id) {
     query = query.eq("room_id", filters.room_id);
@@ -22,6 +29,15 @@ export async function getItems(filters?: {
   const { data, error } = await query.order("created_at", { ascending: false });
   if (error) throw error;
   return data;
+}
+
+export async function getItemStats() {
+  const { data, error } = await supabase
+    .from("items")
+    .select(ITEM_STATS_SELECT_QUERY);
+
+  if (error) throw error;
+  return data || [];
 }
 
 export async function getItemById(id: string) {
@@ -90,9 +106,19 @@ export async function createItem(item: CreateItemInput) {
 }
 
 export async function updateItem(id: string, updates: Partial<Item>) {
+  const payload: Record<string, unknown> = {
+    ...updates,
+    updated_at: new Date().toISOString(),
+  };
+
+  // Jangan pernah menimpa image_url yang sudah ada jika field tidak dikirim
+  if (updates.image_url === undefined) {
+    delete payload.image_url;
+  }
+
   const { data, error } = await supabase
     .from("items")
-    .update({ ...updates, updated_at: new Date().toISOString() })
+    .update(payload)
     .eq("id", id)
     .select(ITEM_SELECT_QUERY)
     .single();

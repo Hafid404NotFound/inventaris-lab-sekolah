@@ -57,6 +57,7 @@ function GoodsPageContent() {
   const [roomName, setRoomName] = useState("");
   const [roomLabId, setRoomLabId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [lockingId, setLockingId] = useState<string | null>(null);
 
   // State Modal Form & Delete
@@ -66,30 +67,57 @@ function GoodsPageContent() {
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
 
   // Load Data
-  const loadData = async () => {
+  const loadData = async (isCancelled?: () => boolean) => {
     try {
       setLoading(true);
-      const [itemData, room, labsData] = await Promise.all([
+      setError(null);
+
+      const [itemsResult, roomResult, labsResult] = await Promise.allSettled([
         getItems(roomId ? { room_id: roomId } : undefined),
         roomId ? getRoomById(roomId) : Promise.resolve(null),
         getLabs(),
       ]);
 
-      setItems((itemData || []) as ItemRow[]);
-      setRoomName(room?.name || "");
-      setRoomLabId(room?.lab_id || null);
-      setLabs((labsData || []) as Lab[]);
-    } catch (error) {
-      console.error("Error loading goods:", error);
+      if (isCancelled?.()) return;
+
+      if (itemsResult.status === "fulfilled") {
+        setItems((itemsResult.value || []) as ItemRow[]);
+      } else {
+        console.error("Error loading goods:", itemsResult.reason);
+        setError("Gagal memuat daftar barang. Silakan coba lagi.");
+      }
+
+      if (roomResult.status === "fulfilled") {
+        setRoomName(roomResult.value?.name || "");
+        setRoomLabId(roomResult.value?.lab_id || null);
+      } else {
+        console.error("Error loading room:", roomResult.reason);
+      }
+
+      if (labsResult.status === "fulfilled") {
+        setLabs((labsResult.value || []) as Lab[]);
+      } else {
+        console.error("Error loading labs:", labsResult.reason);
+      }
+    } catch (err) {
+      if (isCancelled?.()) return;
+      console.error("Error loading goods:", err);
+      setError("Gagal memuat daftar barang. Silakan coba lagi.");
     } finally {
-      setLoading(false);
+      if (!isCancelled?.()) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    let cancelled = false;
     // This effect loads remote data and intentionally updates loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadData();
+    void loadData(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
     // loadData closes over the selected room filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
@@ -261,6 +289,21 @@ function GoodsPageContent() {
                         className="px-6 py-12 text-center text-slate-500"
                       >
                         Memuat data...
+                      </td>
+                    </tr>
+                  ) : error ? (
+                    <tr>
+                      <td colSpan={8} className="px-6 py-12 text-center">
+                        <p className="text-sm font-medium text-red-600 mb-3">
+                          {error}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void loadData()}
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                        >
+                          Coba Lagi
+                        </button>
                       </td>
                     </tr>
                   ) : items.length === 0 ? (
