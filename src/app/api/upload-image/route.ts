@@ -1,7 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import WebSocket from "ws";
 
 const STORAGE_BUCKET = "items";
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
@@ -12,32 +10,8 @@ const EXTENSION_BY_TYPE: Record<string, string> = {
   "image/gif": "gif",
 };
 
-function getStorageClient() {
-  const supabaseUrl =
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    "https://cjepqirlzsdbypuqfsma.supabase.co";
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "";
-
-  if (!supabaseKey) {
-    throw new Error("Konfigurasi Supabase key tidak ditemukan di server.");
-  }
-
-  return createClient(supabaseUrl, supabaseKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-    realtime: {
-      transport:
-        typeof globalThis.WebSocket !== "undefined"
-          ? globalThis.WebSocket
-          : (WebSocket as unknown as typeof globalThis.WebSocket),
-    },
-  });
-}
+const DEFAULT_SUPABASE_URL = "https://cjepqirlzsdbypuqfsma.supabase.co";
+const DEFAULT_SUPABASE_KEY = "sb_publishable_EP9d3m4YpNtgn38KZO1UdQ_r6Haikeh";
 
 export async function POST(request: Request) {
   try {
@@ -54,7 +28,7 @@ export async function POST(request: Request) {
     const extension = EXTENSION_BY_TYPE[file.type];
     if (!extension) {
       return NextResponse.json(
-        { error: "Format file tidak didukung." },
+        { error: "Format file tidak didukung. Gunakan JPG, PNG, WebP, atau GIF." },
         { status: 400 },
       );
     }
@@ -66,39 +40,53 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = getStorageClient();
+    const supabaseUrl = (
+      process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL
+    ).replace(/\/+$/, "");
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      DEFAULT_SUPABASE_KEY;
+
     const filePath = `${randomUUID()}.${extension}`;
-    const bytes = Buffer.from(await file.arrayBuffer());
+    const bytes = new Uint8Array(await file.arrayBuffer());
 
-    const { error: uploadError } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .upload(filePath, bytes, {
-        contentType: file.type,
-        cacheControl: "31536000",
-        upsert: false,
-      });
+    const uploadResponse = await fetch(
+      `${supabaseUrl}/storage/v1/object/${STORAGE_BUCKET}/${filePath}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+          "Content-Type": file.type,
+          "Cache-Control": "max-age=31536000",
+          "x-upsert": "false",
+        },
+        body: bytes,
+      },
+    );
 
-    if (uploadError) {
-      console.error("Gagal mengunggah gambar ke Supabase Storage:", uploadError);
+    if (!uploadResponse.ok) {
+      const errorText = await uploadResponse.text();
+      console.error("Supabase Storage upload error:", uploadResponse.status, errorText);
       return NextResponse.json(
-        { error: uploadError.message || "Gagal mengunggah gambar ke storage." },
+        {
+          error: `Gagal mengunggah gambar ke storage (${uploadResponse.status}).`,
+        },
         { status: 500 },
       );
     }
 
-    const { data: publicUrlData } = supabase.storage
-      .from(STORAGE_BUCKET)
-      .getPublicUrl(filePath);
+    const publicUrl = `${supabaseUrl}/storage/v1/object/public/${STORAGE_BUCKET}/${filePath}`;
 
     return NextResponse.json({
-      url: publicUrlData.publicUrl,
+      url: publicUrl,
       path: filePath,
     });
   } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Gagal mengunggah gambar.";
     console.error("Gagal mengunggah gambar ke Supabase Storage:", error);
-    return NextResponse.json(
-      { error: "Gagal mengunggah gambar." },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
