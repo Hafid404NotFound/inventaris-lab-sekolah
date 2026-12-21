@@ -62,7 +62,10 @@ export async function createItem(item: CreateItemInput) {
         ? String(item.code).trim()
         : null,
     type: item.type || "alat",
-    unit: item.unit || "pcs",
+    unit:
+      item.unit && String(item.unit).trim() !== ""
+        ? String(item.unit).trim()
+        : "pcs",
     total_qty: Number(item.total_qty) || 0,
     available_qty: Number(item.available_qty) || 0,
     min_stock_alert: Number(item.min_stock_alert) || 0,
@@ -110,6 +113,13 @@ export async function updateItem(id: string, updates: Partial<Item>) {
     ...updates,
     updated_at: new Date().toISOString(),
   };
+
+  if (updates.unit !== undefined) {
+    payload.unit =
+      updates.unit && String(updates.unit).trim() !== ""
+        ? String(updates.unit).trim()
+        : "pcs";
+  }
 
   // Jangan pernah menimpa image_url yang sudah ada jika field tidak dikirim
   if (updates.image_url === undefined) {
