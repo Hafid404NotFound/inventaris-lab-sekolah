@@ -22,21 +22,43 @@ export async function getRooms(labId?: string) {
     }
   }
 
-  let query = supabase
+  let roomsQuery = supabase
     .from("rooms")
-    .select("*, labs(id, name, code), items(count)");
+    .select("*, labs(id, name, code)");
+
+  let itemCountsQuery = supabase.from("items").select("room_id");
 
   // Filter tepat berdasarkan Lab yang diminta
   if (targetLabId) {
-    query = query.eq("lab_id", targetLabId);
+    roomsQuery = roomsQuery.eq("lab_id", targetLabId);
+    itemCountsQuery = itemCountsQuery.eq("lab_id", targetLabId);
   }
 
-  const { data, error } = await query.order("created_at", { ascending: false });
-  if (error) {
-    console.error("Error fetching rooms:", error);
-    throw error;
+  const [roomsRes, itemCountsRes] = await Promise.all([
+    roomsQuery.order("created_at", { ascending: false }),
+    itemCountsQuery,
+  ]);
+
+  if (roomsRes.error) {
+    console.error("Error fetching rooms:", roomsRes.error);
+    throw roomsRes.error;
   }
-  return data as RoomWithLab[];
+
+  if (itemCountsRes.error) {
+    console.error("Error fetching room item counts:", itemCountsRes.error);
+  }
+
+  const countByRoom = new Map<string, number>();
+  for (const row of itemCountsRes.data || []) {
+    if (row.room_id) {
+      countByRoom.set(row.room_id, (countByRoom.get(row.room_id) || 0) + 1);
+    }
+  }
+
+  return (roomsRes.data || []).map((room) => ({
+    ...room,
+    items: [{ count: countByRoom.get(room.id) ?? 0 }],
+  })) as RoomWithLab[];
 }
 
 // 2. Get Single Room By ID
