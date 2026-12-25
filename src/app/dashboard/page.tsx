@@ -10,8 +10,9 @@ import {
   TrendingUp,
   Clock,
 } from "lucide-react";
-import { getLabs } from "@/lib/supabase-labs";
+import { getLabById, getLabs, getLabsBySchool } from "@/lib/supabase-labs";
 import { getItemStats } from "@/lib/supabase-items";
+import { getUserSchoolProfile } from "@/lib/supabase-schools";
 import Link from "next/link";
 
 export default function DashboardPage() {
@@ -28,38 +29,69 @@ export default function DashboardPage() {
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
+    if (!user) return;
     let cancelled = false;
+    const isAdmin = user.role === "super_admin" || user.role === "kepala_lab";
 
     async function fetchDashboardData() {
+      if (!user) return;
       try {
         setLoading(true);
         setError(null);
 
-        // Fetch data ringan secara paralel (tanpa menarik gambar base64)
-        const [labsResult, itemsResult] = await Promise.allSettled([
-          getLabs(),
-          getItemStats(),
-        ]);
+        let labs: Lab[] = [];
+        let items: Pick<Item, "id" | "available_qty" | "min_stock_alert">[] = [];
 
-        if (cancelled) return;
+        if (isAdmin) {
+          // Super Admin / Kepala Lab melihat keseluruhan data semua sekolah
+          const [labsResult, itemsResult] = await Promise.allSettled([
+            getLabs(),
+            getItemStats(),
+          ]);
 
-        const labs: Lab[] =
-          labsResult.status === "fulfilled" && Array.isArray(labsResult.value)
-            ? labsResult.value
-            : [];
-        const items: Pick<Item, "id" | "available_qty" | "min_stock_alert">[] =
-          itemsResult.status === "fulfilled" && Array.isArray(itemsResult.value)
-            ? itemsResult.value
-            : [];
+          if (cancelled) return;
 
-        if (labsResult.status === "rejected" || itemsResult.status === "rejected") {
-          console.error("Error fetching dashboard data:", {
-            labsError:
-              labsResult.status === "rejected" ? labsResult.reason : null,
-            itemsError:
-              itemsResult.status === "rejected" ? itemsResult.reason : null,
-          });
-          setError("Sebagian data dashboard gagal dimuat. Silakan coba lagi.");
+          labs =
+            labsResult.status === "fulfilled" && Array.isArray(labsResult.value)
+              ? labsResult.value
+              : [];
+          items =
+            itemsResult.status === "fulfilled" && Array.isArray(itemsResult.value)
+              ? itemsResult.value
+              : [];
+
+          if (labsResult.status === "rejected" || itemsResult.status === "rejected") {
+            console.error("Error fetching dashboard data:", {
+              labsError:
+                labsResult.status === "rejected" ? labsResult.reason : null,
+              itemsError:
+                itemsResult.status === "rejected" ? itemsResult.reason : null,
+            });
+            setError("Sebagian data dashboard gagal dimuat. Silakan coba lagi.");
+          }
+        } else {
+          // Peserta hanya melihat data dari sekolahnya (dan lab miliknya)
+          const userSchool = await getUserSchoolProfile(user.id, false);
+          if (cancelled) return;
+
+          if (userSchool?.id) {
+            labs = (await getLabsBySchool(userSchool.id)) || [];
+          }
+
+          if (user.lab_id && !labs.some((lab) => lab.id === user.lab_id)) {
+            try {
+              const ownLab = await getLabById(user.lab_id);
+              if (ownLab) labs = [ownLab, ...labs];
+            } catch {
+              // Ignore if own lab is unavailable
+            }
+          }
+
+          if (cancelled) return;
+
+          const labIds = labs.map((lab) => lab.id);
+          items = await getItemStats(labIds);
+          if (cancelled) return;
         }
 
         // Calculate stats
@@ -103,7 +135,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [reloadTick]);
+  }, [reloadTick, user]);
 
   const statCards = [
     {

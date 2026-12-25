@@ -9,6 +9,7 @@ import {
   getOrCreateDefaultSchool,
   updateLab,
 } from "@/lib/supabase-labs";
+import { getUserSchoolProfile } from "@/lib/supabase-schools";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -99,7 +100,11 @@ export default function LabsPage() {
     setIsSubmitting(true);
 
     try {
-      const schoolId = await getOrCreateDefaultSchool();
+      const isAdmin = user?.role === "super_admin" || user?.role === "kepala_lab";
+      const userSchool = user
+        ? await getUserSchoolProfile(user.id, isAdmin)
+        : null;
+      const schoolId = userSchool?.id || (await getOrCreateDefaultSchool());
       const labCode = formData.code.trim() || user?.nup || null;
 
       const newLab = await createLab({

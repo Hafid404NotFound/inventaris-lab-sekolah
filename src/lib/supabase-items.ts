@@ -31,10 +31,17 @@ export async function getItems(filters?: {
   return data;
 }
 
-export async function getItemStats() {
-  const { data, error } = await supabase
-    .from("items")
-    .select(ITEM_STATS_SELECT_QUERY);
+export async function getItemStats(labIds?: string[]) {
+  if (labIds && labIds.length === 0) {
+    return [];
+  }
+
+  let query = supabase.from("items").select(ITEM_STATS_SELECT_QUERY);
+  if (labIds) {
+    query = query.in("lab_id", labIds);
+  }
+
+  const { data, error } = await query;
 
   if (error) throw error;
   return data || [];
