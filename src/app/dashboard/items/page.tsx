@@ -32,6 +32,7 @@ import {
   updateItemStock,
 } from "@/lib/supabase-items";
 import { getLabs } from "@/lib/supabase-labs";
+import { getUserSchoolProfile, SchoolProfile } from "@/lib/supabase-schools";
 import { exportItemsToExcel } from "@/utils/excelImport";
 import Link from "next/link";
 
@@ -50,9 +51,10 @@ function truncateWords(text?: string | null, maxWords: number = 5): string {
 }
 
 export default function ItemsPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [items, setItems] = useState<Item[]>([]);
   const [labs, setLabs] = useState<Lab[]>([]);
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterType, setFilterType] = useState<ItemType | "all">("all");
   const [filterLab, setFilterLab] = useState<string>("all");
@@ -74,6 +76,18 @@ export default function ItemsPage() {
   // Check if user has permission to edit/delete
   const canEditDelete = hasPermission(["super_admin", "kepala_lab"]);
   const canImport = hasPermission(["super_admin", "kepala_lab"]);
+  const isAdmin = user?.role === "super_admin" || user?.role === "kepala_lab";
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void getUserSchoolProfile(user.id, isAdmin).then((profile) => {
+      if (active) setSchoolProfile(profile);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, user]);
 
   const loadItems = async () => {
     try {
@@ -747,7 +761,8 @@ export default function ItemsPage() {
       {showPrintModal && selectedItem && (
         <PrintStickerModal
           item={selectedItem}
-          schoolName="SMA Negeri 1 Jakarta"
+          schoolName={schoolProfile?.name || "Sekolah"}
+          schoolLogoUrl={schoolProfile?.logo_url}
           labName={getLabName(selectedItem as ItemWithRelations)}
           onClose={() => {
             setShowPrintModal(false);

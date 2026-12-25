@@ -61,7 +61,7 @@ export default function PrintStickerModal({ item, schoolName, schoolLogoUrl, lab
 
         {/* Print Preview */}
         <div className="p-6 bg-slate-100">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="print-sticker-area grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {Array.from({ length: copies }).map((_, index) => (
               <div key={index} className="print-break">
                 <ItemSticker item={item} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl} labName={labName} />
@@ -74,13 +74,33 @@ export default function PrintStickerModal({ item, schoolName, schoolLogoUrl, lab
         <div className="p-4 bg-slate-50 border-t border-slate-200">
           <h3 className="font-semibold text-slate-800 mb-2">Petunjuk Cetak:</h3>
           <ul className="text-sm text-slate-600 space-y-1">
-            <li>• Gunakan kertas stiker thermal atau label Tom & Jerry</li>
+            <li>• Gunakan kertas stiker thermal atau label Tom &amp; Jerry</li>
             <li>• Atur ukuran kertas di printer setting sesuai ukuran stiker</li>
             <li>• Pastikan margin printer diatur ke minimum</li>
             <li>• Untuk hasil terbaik, gunakan printer resolusi tinggi</li>
           </ul>
         </div>
       </div>
+
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          .print-sticker-area,
+          .print-sticker-area * {
+            visibility: visible !important;
+          }
+          .print-sticker-area {
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            padding: 16px !important;
+            background: white !important;
+          }
+        }
+      `}</style>
     </div>
   )
 }
