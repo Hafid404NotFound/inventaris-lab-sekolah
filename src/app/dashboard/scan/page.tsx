@@ -16,8 +16,6 @@ import {
   Zap,
 } from "lucide-react";
 import Link from "next/link";
-import DashboardLayout from "@/components/DashboardLayout";
-import AuthGuard from "@/components/AuthGuard";
 
 export default function ScanPage() {
   const router = useRouter();
@@ -110,9 +108,7 @@ export default function ScanPage() {
   }, []);
 
   return (
-    <AuthGuard>
-      <DashboardLayout>
-        <div className="space-y-6">
+    <div className="space-y-6">
           {/* Header Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
             <div className="flex items-center gap-3">
@@ -317,7 +313,6 @@ export default function ScanPage() {
               </div>
             </div>
           </div>
-        </div>
 
         {/* Laser Animation Keyframes */}
         <style jsx global>{`
@@ -336,7 +331,6 @@ export default function ScanPage() {
             animation: scannerLaser 2s infinite ease-in-out;
           }
         `}</style>
-      </DashboardLayout>
-    </AuthGuard>
+    </div>
   );
 }
