@@ -12,7 +12,7 @@ interface ItemStickerProps {
 }
 
 export default function ItemSticker({ item, schoolName, schoolLogoUrl, labName }: ItemStickerProps) {
-  const qrValue = `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/scan/item/${item.id}`
+  const qrValue = `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/barang/${item.id}`
 
   return (
     <div className="bg-white border-2 border-slate-300 rounded-lg p-4 w-full max-w-xs">

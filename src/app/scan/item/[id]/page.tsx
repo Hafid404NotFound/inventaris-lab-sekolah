@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
+import { getItemById } from '@/lib/supabase-items'
 import { Package, MapPin, AlertTriangle, CheckCircle, FlaskConical, Building2, ArrowLeft } from 'lucide-react'
 
 interface PublicItem {
@@ -87,7 +88,38 @@ export default function PublicItemPage() {
       }
     }
 
-    setTimeout(() => {
+    let active = true
+    const loadItem = async () => {
+      try {
+        const dbItem = await getItemById(itemId)
+        if (!active) return
+        if (dbItem) {
+          setItem({
+            id: dbItem.id,
+            name: dbItem.name,
+            code: dbItem.code || '-',
+            type: dbItem.type,
+            available_qty: dbItem.available_qty,
+            total_qty: dbItem.total_qty,
+            unit: dbItem.unit,
+            condition: dbItem.condition,
+            location_rack: [dbItem.rooms?.name, dbItem.location_rack].filter(Boolean).join(' - ') || '-',
+            lab_name: dbItem.labs?.name || 'Laboratorium',
+            school_name: 'InventoriUM Lab',
+            specs_detail: dbItem.specs_detail || '-',
+            sop: dbItem.sop || '-',
+            category: dbItem.categories?.name || '-',
+            expired_date: dbItem.expired_date || undefined,
+          })
+          setError('')
+          setLoading(false)
+          return
+        }
+      } catch {
+        // Fallback ke mockItems jika bukan UUID / belum ada di database
+      }
+
+      if (!active) return
       const foundItem = mockItems[itemId]
       if (foundItem) {
         setItem(foundItem)
@@ -96,7 +128,12 @@ export default function PublicItemPage() {
         setError('Item tidak ditemukan')
       }
       setLoading(false)
-    }, 500)
+    }
+
+    void loadItem()
+    return () => {
+      active = false
+    }
   }, [itemId])
 
   if (loading) {
