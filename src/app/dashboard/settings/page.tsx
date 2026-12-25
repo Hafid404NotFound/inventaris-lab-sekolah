@@ -18,6 +18,8 @@ import {
   Users,
   Pencil,
   Trash2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 type Participant = {
@@ -64,6 +66,12 @@ export default function SettingsPage() {
     currentPassword: "",
     newPassword: "",
     confirmPassword: "",
+  });
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    next: false,
+    confirm: false,
+    participant: false,
   });
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [participantForm, setParticipantForm] = useState({
@@ -398,14 +406,24 @@ export default function SettingsPage() {
                   <label className="block text-sm font-medium text-slate-700 mb-2">
                     Password
                   </label>
-                  <input
-                    type="password"
-                    value={participantForm.id ? participantForm.password : participantForm.nup}
-                    onChange={(event) => setParticipantForm({ ...participantForm, password: event.target.value })}
-                    disabled={!participantForm.id}
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500"
-                    placeholder={participantForm.id ? "Kosongkan jika tidak berubah" : "Otomatis sama dengan NUP"}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPasswords.participant ? "text" : "password"}
+                      value={participantForm.id ? participantForm.password : participantForm.nup}
+                      onChange={(event) => setParticipantForm({ ...participantForm, password: event.target.value })}
+                      disabled={!participantForm.id}
+                      className="w-full px-4 py-2 pr-11 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500"
+                      placeholder={participantForm.id ? "Kosongkan jika tidak berubah" : "Otomatis sama dengan NUP"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswords((prev) => ({ ...prev, participant: !prev.participant }))}
+                      aria-label={showPasswords.participant ? "Sembunyikan password" : "Perlihatkan password"}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700"
+                    >
+                      {showPasswords.participant ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   <p className="text-xs text-slate-500 mt-1">
                     {participantForm.id ? "Kosongkan jika password tidak ingin diubah." : "Password peserta baru otomatis sama dengan NUP."}
                   </p>
@@ -724,39 +742,36 @@ export default function SettingsPage() {
               </h3>
 
               <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Password Saat Ini
-                  </label>
-                  <input
-                    type="password"
-                    value={security.currentPassword}
-                    onChange={(event) => setSecurity({ ...security, currentPassword: event.target.value })}
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Password Baru
-                  </label>
-                  <input
-                    type="password"
-                    value={security.newPassword}
-                    onChange={(event) => setSecurity({ ...security, newPassword: event.target.value })}
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Konfirmasi Password Baru
-                  </label>
-                  <input
-                    type="password"
-                    value={security.confirmPassword}
-                    onChange={(event) => setSecurity({ ...security, confirmPassword: event.target.value })}
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                  />
-                </div>
+                {[
+                  { key: "currentPassword" as const, toggleKey: "current" as const, label: "Password Saat Ini" },
+                  { key: "newPassword" as const, toggleKey: "next" as const, label: "Password Baru" },
+                  { key: "confirmPassword" as const, toggleKey: "confirm" as const, label: "Konfirmasi Password Baru" },
+                ].map((field) => {
+                  const isVisible = showPasswords[field.toggleKey];
+                  return (
+                    <div key={field.key}>
+                      <label className="block text-sm font-medium text-slate-700 mb-2">
+                        {field.label}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={isVisible ? "text" : "password"}
+                          value={security[field.key]}
+                          onChange={(event) => setSecurity({ ...security, [field.key]: event.target.value })}
+                          className="w-full px-4 py-2 pr-11 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPasswords((prev) => ({ ...prev, [field.toggleKey]: !prev[field.toggleKey] }))}
+                          aria-label={isVisible ? `Sembunyikan ${field.label}` : `Perlihatkan ${field.label}`}
+                          className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-slate-700"
+                        >
+                          {isVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               {isAdmin && (
