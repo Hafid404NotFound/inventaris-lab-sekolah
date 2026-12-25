@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
 import { getOrCreateDefaultSchool } from "@/lib/supabase-labs";
@@ -32,7 +31,6 @@ type Participant = {
 
 export default function SettingsPage() {
   const { user, updateUser } = useAuth();
-  const router = useRouter();
   const [activeTab, setActiveTab] = useState("profile");
   const [saveMessage, setSaveMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -79,15 +77,13 @@ export default function SettingsPage() {
   const [participantLoading, setParticipantLoading] = useState(false);
   const [participantSaving, setParticipantSaving] = useState(false);
   const isAdmin = user?.role === "super_admin" || user?.role === "kepala_lab";
+  const currentTab = isAdmin ? activeTab : "security";
 
   useEffect(() => {
-    if (user && !isAdmin) router.replace("/dashboard");
-  }, [isAdmin, router, user]);
-
-  useEffect(() => {
+    if (!user || !isAdmin) return;
     // Initialize settings from the authenticated user and local browser storage.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProfile({ name: user?.name || "", email: user?.email || "", phone: "" });
+    setProfile({ name: user.name || "", email: user.email || "", phone: "" });
     const savedSettings = localStorage.getItem("inventorium_settings");
     if (savedSettings) {
       try {
@@ -101,7 +97,6 @@ export default function SettingsPage() {
       }
     }
 
-    if (!user) return;
     const loadDatabaseSettings = async () => {
       try {
         const schoolId = await getOrCreateDefaultSchool();
@@ -129,7 +124,7 @@ export default function SettingsPage() {
       }
     };
     void loadDatabaseSettings();
-  }, [user]);
+  }, [isAdmin, user]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -146,16 +141,18 @@ export default function SettingsPage() {
     void loadParticipants();
   }, [isAdmin]);
 
-  if (!user || !isAdmin) return null;
+  if (!user) return null;
 
-  const tabs = [
-    { id: "profile", name: "Profil", icon: User },
-    { id: "school", name: "Sekolah", icon: Building2 },
-    { id: "notifications", name: "Notifikasi", icon: Bell },
-    { id: "security", name: "Keamanan", icon: Shield },
-    { id: "system", name: "Sistem", icon: Database },
-    { id: "participants", name: "Peserta", icon: Users },
-  ];
+  const tabs = isAdmin
+    ? [
+        { id: "profile", name: "Profil", icon: User },
+        { id: "school", name: "Sekolah", icon: Building2 },
+        { id: "notifications", name: "Notifikasi", icon: Bell },
+        { id: "security", name: "Keamanan", icon: Shield },
+        { id: "system", name: "Sistem", icon: Database },
+        { id: "participants", name: "Peserta", icon: Users },
+      ]
+    : [{ id: "security", name: "Ganti Password", icon: Shield }];
 
   const resetParticipantForm = () => {
     setParticipantForm({ id: "", nup: "", name: "", password: "", email: "", role: "peserta" });
@@ -214,6 +211,30 @@ export default function SettingsPage() {
     setSaveMessage("Peserta berhasil dihapus.");
   };
 
+  const updatePassword = async () => {
+    if (!security.currentPassword || !security.newPassword || !security.confirmPassword) {
+      throw new Error("Password saat ini, password baru, dan konfirmasi password wajib diisi.");
+    }
+    if (security.newPassword !== security.confirmPassword) {
+      throw new Error("Konfirmasi password baru tidak cocok.");
+    }
+    if (security.newPassword.length < 6) {
+      throw new Error("Password baru minimal 6 karakter.");
+    }
+    const { data: account } = await supabase
+      .from("participant_accounts")
+      .select("id")
+      .eq("id", user.id)
+      .eq("password", security.currentPassword)
+      .maybeSingle();
+    if (!account) throw new Error("Password saat ini salah.");
+    const { error: passwordError } = await supabase
+      .from("participant_accounts")
+      .update({ password: security.newPassword })
+      .eq("id", user.id);
+    if (passwordError) throw passwordError;
+  };
+
   const handleSave = async () => {
     if (!user) return;
     setSaving(true);
@@ -221,30 +242,17 @@ export default function SettingsPage() {
     setErrorMessage("");
 
     try {
+      if (!isAdmin) {
+        await updatePassword();
+        setSecurity({ currentPassword: "", newPassword: "", confirmPassword: "" });
+        setSaveMessage("Password berhasil diperbarui.");
+        return;
+      }
+
       const warnings: string[] = [];
       if (!profile.name.trim()) throw new Error("Nama lengkap wajib diisi.");
       if (security.newPassword || security.confirmPassword || security.currentPassword) {
-        if (!security.currentPassword || !security.newPassword) {
-          throw new Error("Password saat ini dan password baru wajib diisi.");
-        }
-        if (security.newPassword !== security.confirmPassword) {
-          throw new Error("Konfirmasi password baru tidak cocok.");
-        }
-        if (security.newPassword.length < 6) {
-          throw new Error("Password baru minimal 6 karakter.");
-        }
-        const { data: account } = await supabase
-          .from("participant_accounts")
-          .select("id")
-          .eq("id", user.id)
-          .eq("password", security.currentPassword)
-          .maybeSingle();
-        if (!account) throw new Error("Password saat ini salah.");
-        const { error: passwordError } = await supabase
-          .from("participant_accounts")
-          .update({ password: security.newPassword })
-          .eq("id", user.id);
-        if (passwordError) throw passwordError;
+        await updatePassword();
       }
 
       const { error: profileError } = await supabase
@@ -314,7 +322,7 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-800">Pengaturan</h1>
         <p className="text-slate-600 mt-1">
-          Kelola pengaturan akun dan aplikasi
+          {isAdmin ? "Kelola pengaturan akun dan aplikasi" : "Perbarui password akun Anda"}
         </p>
       </div>
 
@@ -341,7 +349,7 @@ export default function SettingsPage() {
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex items-center gap-2 px-6 py-4 font-medium transition whitespace-nowrap ${
-                    activeTab === tab.id
+                    currentTab === tab.id
                       ? "text-emerald-600 border-b-2 border-emerald-600"
                       : "text-slate-600 hover:text-slate-800"
                   }`}
@@ -356,7 +364,7 @@ export default function SettingsPage() {
 
         {/* Tab Content */}
         <div className="p-6">
-          {activeTab === "participants" && (
+          {currentTab === "participants" && (
             <div className="space-y-6">
               <div>
                 <h3 className="font-semibold text-slate-800">Kelola Peserta</h3>
@@ -475,7 +483,7 @@ export default function SettingsPage() {
           )}
 
           {/* Profile Tab */}
-          {activeTab === "profile" && (
+          {currentTab === "profile" && (
             <div className="space-y-6">
               <div className="flex items-center gap-6">
                 <div className="relative">
@@ -552,7 +560,7 @@ export default function SettingsPage() {
           )}
 
           {/* School Tab */}
-          {activeTab === "school" && (
+          {currentTab === "school" && (
             <div className="space-y-6">
               <div className="flex items-center gap-6">
                 <div className="relative">
@@ -640,7 +648,7 @@ export default function SettingsPage() {
           )}
 
           {/* Notifications Tab */}
-          {activeTab === "notifications" && (
+          {currentTab === "notifications" && (
             <div className="space-y-6">
               <h3 className="font-semibold text-slate-800">
                 Preferensi Notifikasi
@@ -709,9 +717,11 @@ export default function SettingsPage() {
           )}
 
           {/* Security Tab */}
-          {activeTab === "security" && (
+          {currentTab === "security" && (
             <div className="space-y-6">
-              <h3 className="font-semibold text-slate-800">Keamanan Akun</h3>
+              <h3 className="font-semibold text-slate-800">
+                {isAdmin ? "Keamanan Akun" : "Ganti Password"}
+              </h3>
 
               <div className="space-y-4">
                 <div>
@@ -749,42 +759,44 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="border-t border-slate-200 pt-6">
-                <h4 className="font-medium text-slate-800 mb-4">Sesi Aktif</h4>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
-                    <div>
-                      <p className="font-medium text-slate-800">
-                        Chrome di Windows
-                      </p>
-                      <p className="text-sm text-slate-600">
-                        Jakarta, Indonesia • Aktif sekarang
-                      </p>
+              {isAdmin && (
+                <div className="border-t border-slate-200 pt-6">
+                  <h4 className="font-medium text-slate-800 mb-4">Sesi Aktif</h4>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
+                      <div>
+                        <p className="font-medium text-slate-800">
+                          Chrome di Windows
+                        </p>
+                        <p className="text-sm text-slate-600">
+                          Jakarta, Indonesia • Aktif sekarang
+                        </p>
+                      </div>
+                      <span className="text-sm text-emerald-600 font-medium">
+                        Sesi ini
+                      </span>
                     </div>
-                    <span className="text-sm text-emerald-600 font-medium">
-                      Sesi ini
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
-                    <div>
-                      <p className="font-medium text-slate-800">
-                        Firefox di Android
-                      </p>
-                      <p className="text-sm text-slate-600">
-                        Jakarta, Indonesia • 2 hari lalu
-                      </p>
+                    <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
+                      <div>
+                        <p className="font-medium text-slate-800">
+                          Firefox di Android
+                        </p>
+                        <p className="text-sm text-slate-600">
+                          Jakarta, Indonesia • 2 hari lalu
+                        </p>
+                      </div>
+                      <button className="text-red-600 hover:text-red-700 text-sm font-medium">
+                        Revoke
+                      </button>
                     </div>
-                    <button className="text-red-600 hover:text-red-700 text-sm font-medium">
-                      Revoke
-                    </button>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
           {/* System Tab */}
-          {activeTab === "system" && (
+          {currentTab === "system" && (
             <div className="space-y-6">
               <h3 className="font-semibold text-slate-800">
                 Pengaturan Sistem

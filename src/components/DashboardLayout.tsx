@@ -35,10 +35,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const { user, logout } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
-  const isAdmin = user?.role === 'super_admin' || user?.role === 'kepala_lab'
-  const visibleNavigation = navigation.filter(
-    (item) => item.href !== '/dashboard/settings' || isAdmin,
-  )
+  const visibleNavigation = navigation
 
   const handleLogout = () => {
     logout()
