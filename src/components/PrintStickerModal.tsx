@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Item } from '@/types/database'
 import ItemSticker from './ItemSticker'
-import { X, Printer, Download } from 'lucide-react'
+import { X, Printer } from 'lucide-react'
 
 interface PrintStickerModalProps {
   item: Item
@@ -16,12 +17,20 @@ interface PrintStickerModalProps {
 export default function PrintStickerModal({ item, schoolName, schoolLogoUrl, labName, onClose }: PrintStickerModalProps) {
   const [copies, setCopies] = useState(1)
 
+  useEffect(() => {
+    document.body.classList.add('printing-sticker-modal')
+    return () => {
+      document.body.classList.remove('printing-sticker-modal')
+    }
+  }, [])
+
   const handlePrint = () => {
     window.print()
   }
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <>
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 print:hidden">
       <div className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-white border-b border-slate-200 p-4 flex items-center justify-between z-10">
@@ -84,23 +93,33 @@ export default function PrintStickerModal({ item, schoolName, schoolLogoUrl, lab
 
       <style jsx global>{`
         @media print {
-          body * {
-            visibility: hidden !important;
+          body.printing-sticker-modal > *:not(.print-sticker-portal) {
+            display: none !important;
           }
-          .print-sticker-area,
-          .print-sticker-area * {
-            visibility: visible !important;
-          }
-          .print-sticker-area {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            padding: 16px !important;
-            background: white !important;
+          body.printing-sticker-modal .print-sticker-portal {
+            display: block !important;
           }
         }
       `}</style>
     </div>
+    {typeof document !== 'undefined' &&
+      createPortal(
+        <div className="print-sticker-portal hidden print:block p-4 bg-white">
+          <div className="flex flex-wrap gap-4">
+            {Array.from({ length: copies }).map((_, index) => (
+              <div key={index} className="print-break">
+                <ItemSticker
+                  item={item}
+                  schoolName={schoolName}
+                  schoolLogoUrl={schoolLogoUrl}
+                  labName={labName}
+                />
+              </div>
+            ))}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   )
 }
