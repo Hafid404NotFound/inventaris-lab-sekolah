@@ -7,10 +7,11 @@ import { Building2, FlaskConical, MapPin } from 'lucide-react'
 interface ItemStickerProps {
   item: Item
   schoolName: string
+  schoolLogoUrl?: string | null
   labName: string
 }
 
-export default function ItemSticker({ item, schoolName, labName }: ItemStickerProps) {
+export default function ItemSticker({ item, schoolName, schoolLogoUrl, labName }: ItemStickerProps) {
   const qrValue = `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/scan/item/${item.id}`
 
   return (
@@ -18,7 +19,15 @@ export default function ItemSticker({ item, schoolName, labName }: ItemStickerPr
       {/* Header */}
       <div className="border-b-2 border-slate-800 pb-2 mb-3">
         <div className="flex items-center gap-2 mb-1">
-          <Building2 className="w-4 h-4 text-slate-800" />
+          {schoolLogoUrl ? (
+            <img
+              src={schoolLogoUrl}
+              alt={schoolName}
+              className="w-5 h-5 rounded object-contain shrink-0"
+            />
+          ) : (
+            <Building2 className="w-4 h-4 text-slate-800 shrink-0" />
+          )}
           <p className="text-xs font-bold text-slate-800 uppercase">{schoolName}</p>
         </div>
         <div className="flex items-center gap-2">

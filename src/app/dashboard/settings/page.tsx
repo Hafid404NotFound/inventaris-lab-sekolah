@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
-import { getOrCreateDefaultSchool } from "@/lib/supabase-labs";
+import {
+  EMPTY_SCHOOL_PROFILE,
+  getUserSchoolProfile,
+  saveUserSchoolProfile,
+  SchoolProfile,
+} from "@/lib/supabase-schools";
 import {
   User,
   Building2,
@@ -20,7 +25,18 @@ import {
   Trash2,
   Eye,
   EyeOff,
+  Upload,
+  Search,
 } from "lucide-react";
+
+type ParticipantSchool = {
+  id: string;
+  name: string;
+  npsn?: string | null;
+  city?: string | null;
+  province?: string | null;
+  logo_url?: string | null;
+};
 
 type Participant = {
   id: string;
@@ -29,6 +45,8 @@ type Participant = {
   email?: string | null;
   role?: "super_admin" | "kepala_lab" | "peserta" | null;
   lab_id?: string | null;
+  school_id?: string | null;
+  schools?: ParticipantSchool | ParticipantSchool[] | null;
 };
 
 export default function SettingsPage() {
@@ -42,13 +60,13 @@ export default function SettingsPage() {
     email: "",
     phone: "",
   });
-  const [school, setSchool] = useState({
+  const [school, setSchool] = useState<SchoolProfile>({
+    ...EMPTY_SCHOOL_PROFILE,
     name: "SMA Negeri 1 Jakarta",
     address: "Jl. Pendidikan No. 1, Jakarta Pusat",
-    npsn: "",
-    website: "",
-    email: "",
   });
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState("");
   const [notifications, setNotifications] = useState({
     stock_alert: true,
     expiring_items: true,
@@ -85,47 +103,53 @@ export default function SettingsPage() {
   const [participantLoading, setParticipantLoading] = useState(false);
   const [participantSaving, setParticipantSaving] = useState(false);
   const isAdmin = user?.role === "super_admin" || user?.role === "kepala_lab";
-  const currentTab = isAdmin ? activeTab : "security";
+  const currentTab = isAdmin
+    ? activeTab
+    : activeTab === "school" || activeTab === "security"
+      ? activeTab
+      : "security";
 
   useEffect(() => {
-    if (!user || !isAdmin) return;
-    // Initialize settings from the authenticated user and local browser storage.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProfile({ name: user.name || "", email: user.email || "", phone: "" });
-    const savedSettings = localStorage.getItem("inventorium_settings");
-    if (savedSettings) {
-      try {
-        const parsed = JSON.parse(savedSettings);
-        setSchool((current) => ({ ...current, ...parsed.school }));
-        setNotifications((current) => ({ ...current, ...parsed.notifications }));
-        setSystem((current) => ({ ...current, ...parsed.system }));
-        setProfile((current) => ({ ...current, ...parsed.profile }));
-      } catch {
-        localStorage.removeItem("inventorium_settings");
+    if (!user) return;
+    if (isAdmin) {
+      // Initialize settings from the authenticated user and local browser storage.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setProfile({ name: user.name || "", email: user.email || "", phone: "" });
+      const savedSettings = localStorage.getItem("inventorium_settings");
+      if (savedSettings) {
+        try {
+          const parsed = JSON.parse(savedSettings);
+          setSchool((current) => ({ ...current, ...parsed.school }));
+          setNotifications((current) => ({ ...current, ...parsed.notifications }));
+          setSystem((current) => ({ ...current, ...parsed.system }));
+          setProfile((current) => ({ ...current, ...parsed.profile }));
+        } catch {
+          localStorage.removeItem("inventorium_settings");
+        }
       }
     }
 
     const loadDatabaseSettings = async () => {
       try {
-        const schoolId = await getOrCreateDefaultSchool();
-        const [{ data: schoolData }, { data: userSettings }] = await Promise.all([
-          supabase
-            .from("schools")
-            .select("name, address, npsn, website, email")
-            .eq("id", schoolId)
-            .maybeSingle(),
-          supabase
+        const loadedSchool = await getUserSchoolProfile(user.id, isAdmin);
+        if (loadedSchool) {
+          setSchool(loadedSchool);
+        } else if (!isAdmin) {
+          setSchool(EMPTY_SCHOOL_PROFILE);
+        }
+
+        if (isAdmin) {
+          const { data: userSettings } = await supabase
             .from("user_settings")
             .select("phone, notifications, system")
             .eq("user_id", user.id)
-            .maybeSingle(),
-        ]);
+            .maybeSingle();
 
-        if (schoolData) setSchool((current) => ({ ...current, ...schoolData }));
-        if (userSettings) {
-          setProfile((current) => ({ ...current, phone: userSettings.phone || "" }));
-          setNotifications((current) => ({ ...current, ...(userSettings.notifications || {}) }));
-          setSystem((current) => ({ ...current, ...(userSettings.system || {}) }));
+          if (userSettings) {
+            setProfile((current) => ({ ...current, phone: userSettings.phone || "" }));
+            setNotifications((current) => ({ ...current, ...(userSettings.notifications || {}) }));
+            setSystem((current) => ({ ...current, ...(userSettings.system || {}) }));
+          }
         }
       } catch (error) {
         console.warn("Pengaturan Supabase belum tersedia, memakai penyimpanan lokal:", error);
@@ -138,6 +162,17 @@ export default function SettingsPage() {
     if (!isAdmin) return;
     const loadParticipants = async () => {
       setParticipantLoading(true);
+      const { data: fullData, error: fullError } = await supabase
+        .from("participant_accounts")
+        .select("id, nup, name, email, role, lab_id, school_id, schools(id, name, npsn, city, province, logo_url)")
+        .order("name", { ascending: true });
+
+      if (!fullError && fullData) {
+        setParticipants(fullData as Participant[]);
+        setParticipantLoading(false);
+        return;
+      }
+
       const { data, error } = await supabase
         .from("participant_accounts")
         .select("id, nup, name, email, role, lab_id")
@@ -160,7 +195,10 @@ export default function SettingsPage() {
         { id: "system", name: "Sistem", icon: Database },
         { id: "participants", name: "Peserta", icon: Users },
       ]
-    : [{ id: "security", name: "Ganti Password", icon: Shield }];
+    : [
+        { id: "security", name: "Ganti Password", icon: Shield },
+        { id: "school", name: "Sekolah Saya", icon: Building2 },
+      ];
 
   const resetParticipantForm = () => {
     setParticipantForm({ id: "", nup: "", name: "", password: "", email: "", role: "peserta" });
@@ -243,6 +281,44 @@ export default function SettingsPage() {
     if (passwordError) throw passwordError;
   };
 
+  const handleLogoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setErrorMessage("File logo harus berupa gambar (PNG, JPG, atau WebP).");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMessage("Ukuran logo maksimal 2MB.");
+      return;
+    }
+
+    setLogoUploading(true);
+    setErrorMessage("");
+    setSaveMessage("");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok || !result.url) {
+        throw new Error(result.error || "Gagal mengunggah logo.");
+      }
+      setSchool((current) => ({ ...current, logo_url: result.url }));
+      setSaveMessage("Logo berhasil diunggah. Klik Simpan Perubahan untuk menyimpan.");
+    } catch (error) {
+      setErrorMessage(
+        `Gagal mengunggah logo: ${error instanceof Error ? error.message : "Kesalahan tidak diketahui"}`,
+      );
+    } finally {
+      setLogoUploading(false);
+      event.target.value = "";
+    }
+  };
+
   const handleSave = async () => {
     if (!user) return;
     setSaving(true);
@@ -251,6 +327,22 @@ export default function SettingsPage() {
 
     try {
       if (!isAdmin) {
+        if (currentTab === "school") {
+          if (!school.name.trim()) throw new Error("Nama sekolah wajib diisi.");
+          const { profile: savedSchool, warning } = await saveUserSchoolProfile(
+            user.id,
+            false,
+            school,
+          );
+          setSchool(savedSchool);
+          setSaveMessage(
+            warning
+              ? `Data sekolah tersimpan dengan catatan: ${warning}`
+              : "Data sekolah berhasil disimpan.",
+          );
+          return;
+        }
+
         await updatePassword();
         setSecurity({ currentPassword: "", newPassword: "", confirmPassword: "" });
         setSaveMessage("Password berhasil diperbarui.");
@@ -269,29 +361,10 @@ export default function SettingsPage() {
         .eq("id", user.id);
       if (profileError) throw profileError;
 
-      const schoolId = await getOrCreateDefaultSchool();
-      const { error: schoolError } = await supabase
-        .from("schools")
-        .upsert({
-          id: schoolId,
-          name: school.name.trim() || "Sekolah",
-          address: school.address.trim() || null,
-          npsn: school.npsn.trim() || null,
-          website: school.website.trim() || null,
-          email: school.email.trim() || null,
-        }, { onConflict: "id" });
-      if (schoolError) {
-        // Keep core school data working when the optional migration is not installed yet.
-        const { error: fallbackSchoolError } = await supabase
-          .from("schools")
-          .upsert({
-            id: schoolId,
-            name: school.name.trim() || "Sekolah",
-            address: school.address.trim() || null,
-          }, { onConflict: "id" });
-        if (fallbackSchoolError) throw fallbackSchoolError;
-        warnings.push("Data NPSN, website, dan email sekolah menunggu migration Supabase.");
-      }
+      const { profile: savedSchool, warning: schoolWarning } =
+        await saveUserSchoolProfile(user.id, true, school);
+      setSchool(savedSchool);
+      if (schoolWarning) warnings.push(schoolWarning);
 
       const { error: settingsError } = await supabase
         .from("user_settings")
@@ -462,6 +535,17 @@ export default function SettingsPage() {
                 </div>
               </form>
 
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={participantSearch}
+                  onChange={(event) => setParticipantSearch(event.target.value)}
+                  placeholder="Cari nama, NUP, sekolah, kota, atau provinsi..."
+                  className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
               {participantLoading ? (
                 <p className="text-sm text-slate-500">Memuat daftar peserta...</p>
               ) : participants.length === 0 ? (
@@ -473,15 +557,68 @@ export default function SettingsPage() {
                       <tr>
                         <th className="px-4 py-3">NUP</th>
                         <th className="px-4 py-3">Nama</th>
+                        <th className="px-4 py-3">Sekolah &amp; Daerah</th>
                         <th className="px-4 py-3">Role</th>
                         <th className="px-4 py-3 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {participants.map((participant) => (
+                      {participants
+                        .filter((participant) => {
+                          const query = participantSearch.trim().toLowerCase();
+                          if (!query) return true;
+                          const pSchool = Array.isArray(participant.schools)
+                            ? participant.schools[0]
+                            : participant.schools;
+                          return [
+                            participant.nup,
+                            participant.name,
+                            pSchool?.name,
+                            pSchool?.city,
+                            pSchool?.province,
+                            pSchool?.npsn,
+                          ]
+                            .filter(Boolean)
+                            .some((val) => String(val).toLowerCase().includes(query));
+                        })
+                        .map((participant) => {
+                          const pSchool = Array.isArray(participant.schools)
+                            ? participant.schools[0]
+                            : participant.schools;
+                          return (
                         <tr key={participant.id}>
                           <td className="px-4 py-3 font-mono">{participant.nup}</td>
                           <td className="px-4 py-3">{participant.name}</td>
+                          <td className="px-4 py-3">
+                            {pSchool ? (
+                              <div className="flex items-center gap-2.5">
+                                {pSchool.logo_url ? (
+                                  <img
+                                    src={pSchool.logo_url}
+                                    alt={pSchool.name}
+                                    className="w-7 h-7 rounded object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-7 h-7 rounded bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                                    <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="font-medium text-slate-800 truncate">
+                                    {pSchool.name}
+                                    {pSchool.npsn ? ` (${pSchool.npsn})` : ""}
+                                  </p>
+                                  {(pSchool.city || pSchool.province) && (
+                                    <p className="text-xs text-slate-500 truncate">
+                                      {[pSchool.city, pSchool.province].filter(Boolean).join(", ")}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 text-xs">Belum diisi</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3 capitalize">{(participant.role || "peserta").replace("_", " ")}</td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             <button type="button" title="Edit peserta" onClick={() => setParticipantForm({ id: participant.id, nup: participant.nup, name: participant.name, password: "", email: participant.email || "", role: participant.role || "peserta" })} className="p-2 text-slate-600 hover:text-emerald-600">
@@ -492,7 +629,8 @@ export default function SettingsPage() {
                             </button>
                           </td>
                         </tr>
-                      ))}
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
@@ -580,19 +718,51 @@ export default function SettingsPage() {
           {/* School Tab */}
           {currentTab === "school" && (
             <div className="space-y-6">
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-6">
                 <div className="relative">
-                  <div className="w-24 h-24 bg-slate-100 rounded-lg flex items-center justify-center border-2 border-dashed border-slate-300">
-                    <Building2 className="w-8 h-8 text-slate-400" />
-                  </div>
+                  {school.logo_url ? (
+                    <img
+                      src={school.logo_url}
+                      alt={school.name || "Logo Sekolah"}
+                      className="w-24 h-24 rounded-lg object-cover border border-slate-200 bg-white"
+                    />
+                  ) : (
+                    <div className="w-24 h-24 bg-slate-100 rounded-lg flex items-center justify-center border-2 border-dashed border-slate-300">
+                      <Building2 className="w-8 h-8 text-slate-400" />
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-slate-800">
-                    Logo Sekolah
-                  </h3>
-                  <p className="text-slate-600 text-sm">
-                    Format: PNG, JPG (Max 2MB)
-                  </p>
+                <div className="space-y-2">
+                  <div>
+                    <h3 className="text-lg font-semibold text-slate-800">
+                      Logo Sekolah
+                    </h3>
+                    <p className="text-slate-600 text-sm">
+                      Format: PNG, JPG, WebP (Max 2MB)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-medium hover:bg-emerald-100 cursor-pointer transition">
+                      <Upload className="w-4 h-4" />
+                      <span>{logoUploading ? "Mengunggah..." : "Unggah Logo"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleLogoUpload}
+                        disabled={logoUploading}
+                        className="hidden"
+                      />
+                    </label>
+                    {school.logo_url && (
+                      <button
+                        type="button"
+                        onClick={() => setSchool({ ...school, logo_url: null })}
+                        className="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition"
+                      >
+                        Hapus Logo
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -633,6 +803,30 @@ export default function SettingsPage() {
                       className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     />
                   </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    Kota / Kabupaten
+                  </label>
+                  <input
+                    type="text"
+                    value={school.city}
+                    onChange={(event) => setSchool({ ...school, city: event.target.value })}
+                    placeholder="Contoh: Kota Malang"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    Provinsi
+                  </label>
+                  <input
+                    type="text"
+                    value={school.province}
+                    onChange={(event) => setSchool({ ...school, province: event.target.value })}
+                    placeholder="Contoh: Jawa Timur"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">

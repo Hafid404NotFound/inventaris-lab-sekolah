@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
+import { getUserSchoolProfile, SchoolProfile } from '@/lib/supabase-schools'
 import {
   LayoutDashboard,
   FlaskConical,
@@ -14,7 +15,8 @@ import {
   Settings,
   LogOut,
   Menu,
-  School
+  School,
+  Building2
 } from 'lucide-react'
 
 interface DashboardLayoutProps {
@@ -32,10 +34,28 @@ const navigation = [
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile | null>(null)
   const { user, logout } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
   const visibleNavigation = navigation
+  const isAdmin = user?.role === 'super_admin' || user?.role === 'kepala_lab'
+
+  useEffect(() => {
+    if (!user) return
+    let active = true
+    const loadSchool = async () => {
+      const profile = await getUserSchoolProfile(user.id, isAdmin)
+      if (active) setSchoolProfile(profile)
+    }
+    void loadSchool()
+    const handleSchoolUpdate = () => void loadSchool()
+    window.addEventListener('inventorium:school-updated', handleSchoolUpdate)
+    return () => {
+      active = false
+      window.removeEventListener('inventorium:school-updated', handleSchoolUpdate)
+    }
+  }, [isAdmin, user])
 
   const handleLogout = () => {
     logout()
@@ -143,6 +163,31 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                 {visibleNavigation.find((item) => item.href === pathname)?.name || 'Dashboard'}
               </h2>
             </div>
+            {schoolProfile && (schoolProfile.name || schoolProfile.logo_url) && (
+              <div className="flex items-center gap-2.5 ml-auto pl-3">
+                {schoolProfile.logo_url ? (
+                  <img
+                    src={schoolProfile.logo_url}
+                    alt={schoolProfile.name || 'Logo Sekolah'}
+                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                    <Building2 className="w-4 h-4 text-slate-500" />
+                  </div>
+                )}
+                <div className="hidden sm:block text-right min-w-0">
+                  <p className="text-sm font-semibold text-slate-800 truncate max-w-[200px]">
+                    {schoolProfile.name}
+                  </p>
+                  {(schoolProfile.city || schoolProfile.province) && (
+                    <p className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                      {[schoolProfile.city, schoolProfile.province].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </header>
 

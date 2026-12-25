@@ -8,11 +8,12 @@ import { X, Printer, Download } from 'lucide-react'
 interface PrintStickerModalProps {
   item: Item
   schoolName: string
+  schoolLogoUrl?: string | null
   labName: string
   onClose: () => void
 }
 
-export default function PrintStickerModal({ item, schoolName, labName, onClose }: PrintStickerModalProps) {
+export default function PrintStickerModal({ item, schoolName, schoolLogoUrl, labName, onClose }: PrintStickerModalProps) {
   const [copies, setCopies] = useState(1)
 
   const handlePrint = () => {
@@ -63,7 +64,7 @@ export default function PrintStickerModal({ item, schoolName, labName, onClose }
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {Array.from({ length: copies }).map((_, index) => (
               <div key={index} className="print-break">
-                <ItemSticker item={item} schoolName={schoolName} labName={labName} />
+                <ItemSticker item={item} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl} labName={labName} />
               </div>
             ))}
           </div>
